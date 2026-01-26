@@ -85,8 +85,8 @@ class RectangularRoom(object):
             self.rec = {}
             self.width = width
             self.height = height
-            for i in range(height):
-                for j in range(width):
+            for i in range(width):
+                for j in range(height):
                     self.rec[(i,j)] = dirt_amount
         else:
             raise ValueError("Your inputs don't meet the constraints")
@@ -105,11 +105,12 @@ class RectangularRoom(object):
               If the capacity exceeds the amount of dirt on the tile, mark it as 0.
         """
         x,y = pos.get_x(),pos.get_y()
+        x,y = math.floor(x),math.floor(y)
         dirt = self.get_dirt_amount(x, y)
         if(capacity > dirt):
             self.rec[(x,y)] = 0
         else:
-            self.rec[(x,y)] = dirt - self.rec[(x,y)]
+            self.rec[(x,y)] = dirt - capacity
 
     def is_tile_cleaned(self, m, n):
         """
@@ -145,8 +146,9 @@ class RectangularRoom(object):
         Returns: True if pos is in the room, False otherwise.
         """
         x,y = pos.get_x(),pos.get_y()
-        if(x > 0 and x < self.width):
-            if(y > 0 and y < self.height):
+        x,y = math.floor(x), math.floor(y)
+        if(x >= 0 and x < self.width):
+            if(y >=0 and y < self.height):
                 return True
         return False
         
@@ -212,12 +214,13 @@ class Robot(object):
         """
         self.pos = room.get_random_position()
         self.angle = 360 * random.random()
+        self.room = room
         if(speed > 0):
             self.speed = speed
         else:
             raise ValueError("Speed has to be greater than 0")
         if(capacity > 0):
-            self.capacity = 0
+            self.capacity = capacity
         else:
             raise ValueError("Capacity can't be negative or 0")
         
@@ -272,7 +275,7 @@ class EmptyRoom(RectangularRoom):
         """
         Returns: an integer; the total number of tiles in the room
         """
-        raise NotImplementedError
+        return len(self.rec)
         
     def is_position_valid(self, pos):
         """
@@ -280,13 +283,15 @@ class EmptyRoom(RectangularRoom):
         
         Returns: True if pos is in the room, False otherwise.
         """
-        raise NotImplementedError
+        return self.is_position_in_room(pos)
         
     def get_random_position(self):
         """
         Returns: a Position object; a valid random position (inside the room).
         """
-        raise NotImplementedError
+        x,y = self.width * random.random(), self.height * random.random()
+        x,y = math.floor(x), math.floor(y)
+        return Position(x,y)
 
 class FurnishedRoom(RectangularRoom):
     """
@@ -333,7 +338,7 @@ class FurnishedRoom(RectangularRoom):
         """
         Return True if tile (m, n) is furnished.
         """
-        raise NotImplementedError
+        return (m,n) in self.furniture_tiles
         
     def is_position_furnished(self, pos):
         """
@@ -341,7 +346,9 @@ class FurnishedRoom(RectangularRoom):
 
         Returns True if pos is furnished and False otherwise
         """
-        raise NotImplementedError
+        x,y = pos.get_x(), pos.get_y()
+        x,y = math.floor(x), math.floor(y)
+        return self.is_tile_furnished(x,y)
         
     def is_position_valid(self, pos):
         """
@@ -349,19 +356,25 @@ class FurnishedRoom(RectangularRoom):
         
         returns: True if pos is in the room and is unfurnished, False otherwise.
         """
-        raise NotImplementedError
+        return RectangularRoom.is_position_in_room(self, pos) and not(self.is_position_furnished(pos))
         
     def get_num_tiles(self):
         """
         Returns: an integer; the total number of tiles in the room that can be accessed.
         """
-        raise NotImplementedError
+        return len(self.rec) - len(self.furniture_tiles)
         
     def get_random_position(self):
         """
         Returns: a Position object; a valid random position (inside the room and not in a furnished area).
         """
-        raise NotImplementedError
+        x,y = self.width * random.random(), self.height * random.random()
+        x,y = math.floor(x), math.floor(y)
+        while(self.is_tile_furnished(x,y)):
+            x,y = self.width * random.random(), self.height * random.random()
+            x,y = math.floor(x), math.floor(y)
+        return Position(x,y)
+            
 
 # === Problem 3
 class StandardRobot(Robot):
@@ -380,7 +393,19 @@ class StandardRobot(Robot):
         rotate once to a random new direction, and stay stationary) and clean the dirt on the tile
         by its given capacity. 
         """
-        raise NotImplementedError
+        # Get Robot position, speed and directions
+        pos, speed, directions = self.get_robot_position(), self.speed, self.get_robot_direction()
+        #Get New Position
+        pos = pos.get_new_position(directions, speed)
+        #Check if position is valid
+        if(self.room.is_position_valid(pos)):
+            self.set_robot_position(pos)
+            self.room.clean_tile_at_position(pos, self.capacity)
+        else:
+            angle = 360 * random.random()
+            self.set_robot_direction(angle)
+
+
 
 # Uncomment this line to see your implementation of StandardRobot in action!
 #test_robot_movement(StandardRobot, EmptyRoom)
@@ -424,7 +449,20 @@ class FaultyRobot(Robot):
         StandardRobot at this time-step (checking if it can move to a new position,
         move there if it can, pick a new direction and stay stationary if it can't)
         """
-        raise NotImplementedError
+         # Get Robot position, speed and directions
+        pos, speed, directions = self.get_robot_position(), self.speed, self.get_robot_direction()
+        #Get New Position
+        pos = pos.get_new_position(directions, speed)
+        #Check if position is valid
+        if(self.room.is_position_valid(pos)):
+            if(self.gets_faulty()):
+                self.set_robot_position(pos)
+            else:
+                self.set_robot_position(pos)
+                self.room.clean_tile_at_position(pos, self.capacity)
+        else:
+            angle = 360 * random.random()
+            self.set_robot_direction(angle)
         
     
 #test_robot_movement(FaultyRobot, EmptyRoom)
@@ -451,14 +489,33 @@ def run_simulation(num_robots, speed, capacity, width, height, dirt_amount, min_
     robot_type: class of robot to be instantiated (e.g. StandardRobot or
                 FaultyRobot)
     """
-    raise NotImplementedError
+    steps = 0
+    robots = []
+
+    for i in range(num_trials):
+        print("Trial number:" + str(i))
+        room = EmptyRoom(width, height, dirt_amount)
+        for j in range(num_robots):
+            robots.append(robot_type(room, speed, capacity))
+        clean = room.get_num_cleaned_tiles()
+        fraction = clean / room.get_num_tiles()
+        while(fraction < min_coverage):
+            for r in robots:
+                r.update_position_and_clean()
+            clean = room.get_num_cleaned_tiles()
+            fraction = clean / room.get_num_tiles()
+            steps += 1
+    return steps / num_trials
+
+             
 
 
-# print ('avg time steps: ' + str(run_simulation(1, 1.0, 1, 5, 5, 3, 1.0, 50, StandardRobot)))
-# print ('avg time steps: ' + str(run_simulation(1, 1.0, 1, 10, 10, 3, 0.8, 50, StandardRobot)))
-# print ('avg time steps: ' + str(run_simulation(1, 1.0, 1, 10, 10, 3, 0.9, 50, StandardRobot)))
-# print ('avg time steps: ' + str(run_simulation(1, 1.0, 1, 20, 20, 3, 0.5, 50, StandardRobot)))
-# print ('avg time steps: ' + str(run_simulation(3, 1.0, 1, 20, 20, 3, 0.5, 50, StandardRobot)))
+
+#print ('avg time steps: ' + str(run_simulation(1, 1.0, 1, 5, 5, 3, 1.0, 50, StandardRobot)))
+#print ('avg time steps: ' + str(run_simulation(1, 1.0, 1, 10, 10, 3, 0.8, 50, StandardRobot)))
+#print ('avg time steps: ' + str(run_simulation(1, 1.0, 1, 10, 10, 3, 0.9, 50, StandardRobot)))
+#print ('avg time steps: ' + str(run_simulation(1, 1.0, 1, 20, 20, 3, 0.5, 50, StandardRobot)))
+#print ('avg time steps: ' + str(run_simulation(3, 1.0, 1, 20, 20, 3, 0.5, 50, StandardRobot)))
 
 # === Problem 6
 #
@@ -466,13 +523,18 @@ def run_simulation(num_robots, speed, capacity, width, height, dirt_amount, min_
 #
 # 1)How does the performance of the two robot types compare when cleaning 80%
 #       of a 20x20 room?
-#
-#
+#   Based on the graph, we can see that it follows a similar pattern regardless of the number of 
+#   robots we have on the room, the Standard Robot always outperforms the Faulty Robot, taking up less steps.
+#   The reason for this is because the standard robot will clean a tile 100% of the time (if it is eligible)
+#   on the otherhand, a faulty robot will not do that, the performance gap remains same regardless of the
+#   number of robots. The Faulty robot takes around 15%  more steps everytime
 # 2) How does the performance of the two robot types compare when two of each
 #       robot cleans 80% of rooms with dimensions 
 #       10x30, 20x15, 25x12, and 50x6?
-#
-#
+#       For all the dimensions it follows the same trend, the Standard Robot performs significantly better than
+#       the Faulty Robot. No matter what the aspect ratio is, the faulty robot performs around 15% worse. However, asides from 
+#       the first two value ie 10* , there is a linear increase in the number of steps with the aspect ratio changing ie increasing
+#       the width and decreasing the height accordingly
 
 def show_plot_compare_strategies(title, x_label, y_label):
     """
@@ -502,7 +564,7 @@ def show_plot_room_shape(title, x_label, y_label):
     times1 = []
     times2 = []
     for width in [10, 20, 25, 50]:
-        height = 300/width
+        height = int(300/width)
         print ("Plotting cleaning time for a room of width:", width, "by height:", height)
         aspect_ratios.append(float(width) / height)
         times1.append(run_simulation(2, 1.0, 1, width, height, 3, 0.8, 200, StandardRobot))
@@ -517,4 +579,4 @@ def show_plot_room_shape(title, x_label, y_label):
 
 
 #show_plot_compare_strategies('Time to clean 80% of a 20x20 room, for various numbers of robots','Number of robots','Time / steps')
-#show_plot_room_shape('Time to clean 80% of a 300-tile room for various room shapes','Aspect Ratio', 'Time / steps')
+show_plot_room_shape('Time to clean 80% of a 300-tile room for various room shapes','Aspect Ratio', 'Time / steps')
